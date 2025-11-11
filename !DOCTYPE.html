@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <title>테트리스 웹앱</title>
+  <style>
+    body { background: #222; color: #fff; text-align: center; }
+    #game, #next { background: #111; display: block; margin: 20px auto; }
+    #score, #level { font-size: 20px; }
+    #container { display: flex; justify-content: center; align-items: flex-start; gap: 30px;}
+    #side { text-align: left; }
+  </style>
+</head>
+<body>
+  <h1>테트리스</h1>
+  <div id="container">
+    <canvas id="game" width="200" height="400"></canvas>
+    <div id="side">
+      <div>
+        <p>다음 블록</p>
+        <canvas id="next" width="100" height="100"></canvas>
+      </div>
+      <div id="score">점수: 0</div>
+      <div id="level">레벨: 1</div>
+      <p style="font-size:12px">←→이동, ↑회전, ↓빠르게, 스페이스: 하드드롭</p>
+    </div>
+  </div>
+  <script>
+const COLS = 10, ROWS = 20, BLOCK_SIZE = 20;
+const TETROMINOS = [
+  // I
+  [[[0,1],[1,1],[2,1],[3,1]],
+   [[2,0],[2,1],[2,2],[2,3]]],
+  // O
+  [[[1,0],[2,0],[1,1],[2,1]]],
+  // T
+  [[[1,0],[0,1],[1,1],[2,1]],
+   [[1,0],[1,1],[2,1],[1,2]],
+   [[0,1],[1,1],[2,1],[1,2]],
+   [[1,0],[0,1],[1,1],[1,2]]],
+  // S
+  [[[1,0],[2,0],[0,1],[1,1]],
+   [[1,0],[1,1],[2,1],[2,2]]],
+  // Z
+  [[[0,0],[1,0],[1,1],[2,1]],
+   [[2,0],[1,1],[2,1],[1,2]]],
+  // J
+  [[[0,0],[0,1],[1,1],[2,1]],
+   [[1,0],[2,0],[1,1],[1,2]],
+   [[0,1],[1,1],[2,1],[2,2]],
+   [[1,0],[1,1],[0,2],[1,2]]],
+  // L
+  [[[2,0],[0,1],[1,1],[2,1]],
+   [[1,0],[1,1],[1,2],[2,2]],
+   [[0,1],[1,1],[2,1],[0,2]],
+   [[0,0],[1,0],[1,1],[1,2]]],
+];
+const COLORS = ["cyan", "yellow", "purple", "green", "red", "blue", "orange"];
+
+let board = Array.from({length: ROWS}, () => Array(COLS).fill(-1));
+let current, next, x, y, rot;
+let score = 0, level = 1, intervalTime = 700, interval;
+const game = document.getElementById("game");
+const ctx = game.getContext("2d");
+const nextCanvas = document.getElementById("next");
+const nctx = nextCanvas.getContext("2d");
+
+function randomTetromino() {
+  let t = Math.floor(Math.random()*TETROMINOS.length);
+  return {t, r: 0};
+}
+
+function resetPiece() {
+  current = next;
+  next = randomTetromino();
+  rot = current.r = 0;
+  x = 3;
+  y = 0;
+  if(!valid(x, y, rot)) gameOver();
+}
+function valid(nx,ny,nrot) {
+  let shape = TETROMINOS[current.t][nrot%TETROMINOS[current.t].length];
+  for(let [dx,dy] of shape) {
+    let px = nx + dx, py = ny + dy;
+    if(px < 0 || px >= COLS || py < 0 || py >= ROWS) return false;
+    if(board[py][px] !== -1) return false;
+  }
+  return true;
+}
+function fix() {
+  for(let [dx,dy] of TETROMINOS[current.t][rot%TETROMINOS[current.t].length]) {
+    board[y+dy][x+dx] = current.t;
+  }
+}
+function clearLines() {
+  let cleared = 0;
+  for(let i=ROWS-1; i>=0; i--) {
+    if(board[i].every(cell=>cell!==-1)) {
+      board.splice(i,1);
+      board.unshift(Array(COLS).fill(-1));
+      cleared++; i++;
+    }
+  }
+  score += [0,40,100,300,1200][cleared] || 0;
+  if(score >= 50*level) {
+    level++;
+    intervalTime = Math.max(100, intervalTime-100); // 속도 증가
+    clearInterval(interval);
+    interval = setInterval(tick, intervalTime);
+    updateStatus();
+  }
+}
+function tick() {
+  if(valid(x, y+1, rot)) y++;
+  else {
+    fix();
+    clearLines();
+    updateStatus();
+    resetPiece();
+  }
+  render();
+}
+function render() {
+  ctx.clearRect(0,0,game.width,game.height);
+  // 보드
+  for(let r=0; r<ROWS; r++)
+    for(let c=0; c<COLS; c++) {
+      if(board[r][c]!==-1) drawBlock(ctx,c,r,COLORS[board[r][c]]);
+    }
+  // 현재 블록
+  drawTetromino(ctx, x, y, rot, current.t, 0.9);
+}
+function drawBlock(context, cx, cy, color, a=1) {
+  context.globalAlpha = a; 
+  context.fillStyle = color;
+  context.fillRect(cx*BLOCK_SIZE, cy*BLOCK_SIZE, BLOCK_SIZE-1, BLOCK_SIZE-1);
+  context.globalAlpha = 1;
+}
+function drawTetromino(context, px, py, rot, type, alpha=1) {
+  let shape = TETROMINOS[type][rot%TETROMINOS[type].length];
+  for(let [dx,dy] of shape)
+    drawBlock(context, px+dx, py+dy, COLORS[type], alpha);
+}
+function renderNext() {
+  nctx.clearRect(0,0,nextCanvas.width,nextCanvas.height);
+  drawTetromino(nctx, 2, 2, next.r, next.t);
+}
+function updateStatus() {
+  document.getElementById("score").textContent = "점수: " + score;
+  document.getElementById("level").textContent = "레벨: " + level;
+  renderNext();
+}
+function gameOver() {
+  clearInterval(interval);
+  alert("게임 오버!\n최종 점수: "+score);
+  location.reload();
+}
+function hardDrop() {
+  while(valid(x, y+1, rot)) y++;
+  tick();
+}
+function init() {
+  board = Array.from({length: ROWS}, () => Array(COLS).fill(-1));
+  score = 0; level = 1; intervalTime = 700;
+  current = randomTetromino();
+  next = randomTetromino();
+  resetPiece();
+  render();
+  renderNext();
+  updateStatus();
+  if(interval) clearInterval(interval);
+  interval = setInterval(tick, intervalTime);
+}
+document.addEventListener("keydown", e=>{
+  let moved=false;
+  if(e.key=="ArrowLeft" && valid(x-1,y,rot)) { x--; moved=true;}
+  if(e.key=="ArrowRight"&& valid(x+1,y,rot)){ x++; moved=true;}
+  if(e.key=="ArrowDown" && valid(x,y+1,rot)){ y++; moved=true;}
+  if(e.key=="ArrowUp") { 
+    let nrot=(rot+1)%TETROMINOS[current.t].length;
+    if(valid(x,y,nrot)) rot=nrot, moved=true;
+  }
+  if(e.key==" ") hardDrop();
+  if(moved) render();
+});
+init();
+  </script>
+</body>
+</html>
